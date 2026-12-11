@@ -46,3 +46,7 @@ firestore-debug.log
 /docs/Deprecated/
 /docs/Example*/
 /representative
+
+# Playwright
+/test-results/
+/playwright-report/

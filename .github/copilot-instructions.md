@@ -28,7 +28,7 @@ Conventions that matter
 - Content serialization lives in each `src/lib/*-content.ts` (see the four `get*TextForAI()` functions) and is imported from `content-data.ts`.
 - Chat state is persisted in localStorage with keys `ai-chat-messages` and `ai-chat-messages-meta`, TTL ~60 days, versioned by `aiWelcomeMessageVersion` (bump to reset sessions).
 - UI primitives under `src/components/ui/*` follow Radix + Tailwind with `cn` from `src/lib/utils.ts`. Bot text renders via `MarkdownRenderer`.
-- `next.config.ts` ignores TS/ESLint errors during build; be extra vigilant. Server externals include `@opentelemetry/exporter-jaeger` and `handlebars`.
+- Run ESLint separately from the Next.js build. Type errors fail the build.
 
 Dev workflows
 - Env: create `.env` with `GEMINI_API_KEY=...` before running.

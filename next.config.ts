@@ -13,7 +13,6 @@ const nextConfig: NextConfig = {
     ],
   },
   serverExternalPackages: [
-    '@opentelemetry/exporter-jaeger',
     'handlebars',
   ],
 };

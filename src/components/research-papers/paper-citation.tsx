@@ -34,7 +34,7 @@ const formatAuthors = (authorsList: string[]) => {
 
 export function PaperCitation({ title, authors, publication, year, url, index }: PaperCitationProps) {
   return (
-    <Card className="mb-4 shadow-sm hover:shadow-md transition-shadow duration-300 rounded-lg">
+    <Card className="first:mb-4 shadow-xs hover:shadow-md transition-shadow duration-300 rounded-lg">
       <CardContent className="p-4">
         <li className="flex flex-col sm:flex-row">
           <span className="sm:mr-2 tabular-nums">{index + 1}.</span>

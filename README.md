@@ -42,6 +42,32 @@ Structured content is defined in TypeScript and drives both the UI and the AI as
 
 The AI chat serializes these sources when building a single composite prompt (no RAG at runtime).
 
+## Local development
+
+Use Node.js 26 LTS and npm 11. The exact Node version is in `.nvmrc`. Fonts ship with the installed packages, so builds work without Google Fonts access.
+
+For local checks, set `export GEMINI_API_KEY=local-smoke-only` before building or starting the site. The chat module checks for a key at import time. The browser tests intercept chat requests and simulate a response. For live chat, use a real key in your local environment and expect billable requests. Never commit credentials.
+
+```sh
+nvm use
+npm ci
+npm run dev
+```
+
+Open http://localhost:9002. Stop the development server before running the checks.
+
+```sh
+npm run lint
+npm run typecheck
+python3 -B -m unittest discover -s scripts/tests
+npm run build
+npx playwright install chromium
+npm test
+npm audit --omit=dev
+```
+
+Playwright starts the local production build on port 9302 and tests desktop and mobile layouts. To use an existing Chromium installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable path and skip the browser download. Tests block non-local requests.
+
 ## 🛠️ Tech Stack
 
 - [Next.js](https://nextjs.org/) (App Router, TypeScript)
