@@ -16,7 +16,7 @@ function Calendar({
 }: CalendarProps) {
   const navButton = cn(
     buttonVariants({ variant: "outline" }),
-    "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100"
+    "relative z-10 h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100"
   )
   return (
     <DayPicker
@@ -36,20 +36,21 @@ function Calendar({
         weekday:
           "text-muted-foreground rounded-md w-9 font-normal text-[0.8rem]",
         week: "flex w-full mt-2",
-        day: "h-9 w-9 text-center text-sm p-0 relative [&:has([aria-selected].day-range-end)]:rounded-r-md [&:has([aria-selected].day-outside)]:bg-accent/50 [&:has([aria-selected])]:bg-accent first:[&:has([aria-selected])]:rounded-l-md last:[&:has([aria-selected])]:rounded-r-md focus-within:relative focus-within:z-20",
+        day: "relative h-9 w-9 p-0 text-center text-sm focus-within:z-20",
         day_button: cn(
           buttonVariants({ variant: "ghost" }),
-          "h-9 w-9 p-0 font-normal aria-selected:opacity-100"
+          "h-9 w-9 p-0 font-normal"
         ),
-        range_end: "day-range-end",
         selected:
-          "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
-        today: "bg-accent text-accent-foreground",
-        outside:
-          "day-outside text-muted-foreground aria-selected:bg-accent/50 aria-selected:text-muted-foreground",
-        disabled: "text-muted-foreground opacity-50",
+          "first:rounded-l-md last:rounded-r-md [&:not(.day-range-middle)>button]:bg-primary [&:not(.day-range-middle)>button]:text-primary-foreground",
+        range_start: "rounded-l-md bg-accent",
+        range_end: "rounded-r-md bg-accent",
         range_middle:
-          "aria-selected:bg-accent aria-selected:text-accent-foreground",
+          "day-range-middle bg-accent [&>button]:bg-accent [&>button]:text-accent-foreground",
+        today:
+          "not-aria-selected:[&>button]:bg-accent not-aria-selected:[&>button]:text-accent-foreground",
+        outside: "text-muted-foreground aria-selected:bg-accent/50",
+        disabled: "text-muted-foreground opacity-50",
         hidden: "invisible",
         ...classNames,
       }}
