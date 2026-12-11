@@ -41,15 +41,21 @@ function Calendar({
           buttonVariants({ variant: "ghost" }),
           "h-9 w-9 p-0 font-normal"
         ),
-        selected:
-          "first:rounded-l-md last:rounded-r-md [&:not(.day-range-middle)>button]:bg-primary [&:not(.day-range-middle)>button]:text-primary-foreground",
-        range_start: "rounded-l-md bg-accent",
-        range_end: "rounded-r-md bg-accent",
+        selected: cn(
+          "first:rounded-l-md last:rounded-r-md",
+          "[&:not(.day-range-middle,[data-outside])>button]:bg-primary [&:not(.day-range-middle,[data-outside])>button]:text-primary-foreground",
+          // A standalone outside selection needs its own boundary.
+          "data-outside:not-[.day-range]:rounded-md data-outside:not-[.day-range]:inset-ring data-outside:not-[.day-range]:inset-ring-muted-foreground"
+        ),
+        range_start: "day-range rounded-l-md bg-accent",
+        range_end: "day-range rounded-r-md bg-accent",
         range_middle:
-          "day-range-middle bg-accent [&>button]:bg-accent [&>button]:text-accent-foreground",
+          "day-range day-range-middle bg-accent [&>button]:bg-accent [&>button]:text-accent-foreground",
         today:
           "not-aria-selected:[&>button]:bg-accent not-aria-selected:[&>button]:text-accent-foreground",
-        outside: "text-muted-foreground",
+        // Tint the cell once so adjacent-month buttons leave no seams.
+        outside:
+          "text-muted-foreground aria-selected:bg-accent/15 aria-selected:[&>button]:bg-transparent aria-selected:[&>button]:text-muted-foreground",
         disabled: "text-muted-foreground opacity-50",
         hidden: "invisible",
         ...classNames,
