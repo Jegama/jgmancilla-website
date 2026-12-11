@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
         mode="range"
         defaultMonth={new Date(2026, 4, 1)}
         today={new Date(2026, 4, 15)}
-        selected={{ from: new Date(2026, 3, 30), to: new Date(2026, 4, 4) }}
+        selected={{ from: new Date(2026, 3, 29), to: new Date(2026, 4, 4) }}
       />
     </div>
   );
@@ -38,10 +38,12 @@ test('calendar paints range buttons and rounds the range across weeks', async ({
       return getComputedStyle(swatch).backgroundColor;
     })
   );
-  await expect(day('2026-04-30')).not.toHaveCSS('border-top-left-radius', '0px');
+  await expect(day('2026-04-29')).not.toHaveCSS('border-top-left-radius', '0px');
   await expect(day('2026-05-02')).not.toHaveCSS('border-top-right-radius', '0px');
   await expect(day('2026-05-03')).not.toHaveCSS('border-top-left-radius', '0px');
   await expect(day('2026-05-04')).not.toHaveCSS('border-top-right-radius', '0px');
+  // An adjacent-month cell must not show through its rounded button corners.
+  await expect(day('2026-04-30')).toHaveCSS('background-color', accent);
   await expect(day('2026-05-04')).toHaveCSS('background-color', accent);
   await expect(day('2026-05-04').getByRole('button')).toHaveCSS('background-color', primary);
   await expect(day('2026-05-01').getByRole('button')).toHaveCSS('background-color', accent);

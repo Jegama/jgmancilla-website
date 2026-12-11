@@ -49,7 +49,7 @@ function Calendar({
           "day-range-middle bg-accent [&>button]:bg-accent [&>button]:text-accent-foreground",
         today:
           "not-aria-selected:[&>button]:bg-accent not-aria-selected:[&>button]:text-accent-foreground",
-        outside: "text-muted-foreground aria-selected:bg-accent/50",
+        outside: "text-muted-foreground",
         disabled: "text-muted-foreground opacity-50",
         hidden: "invisible",
         ...classNames,
