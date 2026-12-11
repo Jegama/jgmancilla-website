@@ -11,7 +11,7 @@ export function SkillCategory({ name, skills }: SkillCategoryProps) {
       <h3 className="text-lg font-semibold text-primary mb-2">{name}</h3>
       <div className="flex flex-wrap gap-2">
         {skills.map((skill, index) => (
-          <Badge key={index} variant="secondary" className="text-sm px-3 py-1 shadow-sm">
+          <Badge key={index} variant="secondary" className="text-sm px-3 py-1 shadow-xs">
             {skill}
           </Badge>
         ))}

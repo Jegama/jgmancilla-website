@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import Link from 'next/link';
 
 export function Footer() {
@@ -9,10 +10,10 @@ export function Footer() {
         </p>
         <div className="flex space-x-4">
           <Link href="https://www.linkedin.com/in/jegama/" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn Profile" className="hover:text-accent transition-colors">
-            <img src="/linkedin.svg" alt="LinkedIn" className="h-8 w-8" />
+            <Image width={32} height={32} src="/linkedin.svg" alt="LinkedIn" className="h-8 w-8" />
           </Link>
           <Link href="https://github.com/jegama" target="_blank" rel="noopener noreferrer" aria-label="GitHub Profile" className="hover:text-accent transition-colors">
-            <img src="/github.svg" alt="GitHub" className="h-8 w-8" />
+            <Image width={32} height={32} src="/github.svg" alt="GitHub" className="h-8 w-8" />
           </Link>
         </div>
       </div>

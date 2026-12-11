@@ -1,7 +1,8 @@
 import type {Config} from 'tailwindcss';
+import animate from 'tailwindcss-animate';
 
 const config = {
-  darkMode: ['class'],
+  darkMode: 'class',
   content: [
     './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -17,8 +18,8 @@ const config = {
     },
     extend: {
       fontFamily: {
-        body: ['Inter', 'sans-serif'],
-        headline: ['Inter', 'sans-serif'],
+        body: ['Inter Variable', 'sans-serif'],
+        headline: ['Inter Variable', 'sans-serif'],
         code: ['monospace', 'monospace'],
       },
       colors: {
@@ -102,7 +103,7 @@ const config = {
       },
     },
   },
-  plugins: [require('tailwindcss-animate')],
+  plugins: [animate],
 } satisfies Config;
 
 export default config;
