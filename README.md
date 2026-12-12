@@ -46,6 +46,8 @@ The AI chat serializes these sources when building a single composite prompt (no
 
 Use Node.js 26 LTS and npm 11. The exact Node version is in `.nvmrc`. Fonts ship with the installed packages, so builds work without Google Fonts access.
 
+Run `npm run typecheck` to check the project with TypeScript 7. The script calls the `typescript7` alias directly because both compiler versions provide a `tsc` binary. Keep `typescript` on 6 for the compiler API required by `typescript-eslint`. Next.js also uses that package for its build-time check.
+
 For local checks, set `export GEMINI_API_KEY=local-smoke-only` before building or starting the site. The chat module checks for a key at import time. The browser tests intercept chat requests and simulate a response. For live chat, use a real key in your local environment and expect billable requests. Never commit credentials.
 
 ```sh
