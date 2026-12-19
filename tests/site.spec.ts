@@ -62,3 +62,54 @@ test('shows the composer and sends a short starter question without scrolling', 
   await expect(page.getByText('Meta reply')).toBeVisible();
   await expect(starter).toBeHidden();
 });
+
+test('keeps focus, stops an in-flight reply and preserves the next draft', async ({ page }) => {
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const requests: unknown[] = [];
+  await page.route('**/api/chat', async route => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) await waiting;
+    await route.fulfill({ body: 'Next response' });
+  });
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Chat input' });
+  await input.fill('First question');
+  await input.press('Enter');
+  await expect(page.getByText('Thinking…')).toBeVisible();
+  await expect(input).toBeFocused();
+  await input.fill('Next question');
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  release();
+  await expect(page.getByText('Response stopped.')).toBeVisible();
+  await expect(input).toBeFocused();
+  await input.press('Enter');
+  await expect(page.getByText('Next response')).toBeVisible();
+  await expect(input).toBeFocused();
+  expect(requests).toEqual([
+    { question: 'First question', conversationHistory: [] },
+    { question: 'Next question', conversationHistory: [] },
+  ]);
+});
+
+test('retries a failed answer in place without losing the draft', async ({ page }) => {
+  const questions: string[] = [];
+  await page.route('**/api/chat', route => {
+    questions.push(route.request().postDataJSON().question);
+    return questions.length === 1
+      ? route.fulfill({ status: 429, headers: { 'Retry-After': '30' } })
+      : route.fulfill({ body: 'Recovered' });
+  });
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Chat input' });
+  await input.fill('Test question');
+  await input.press('Enter');
+  await expect(page.getByText(/Chat limit reached/)).toBeVisible();
+  await input.fill('Draft');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Recovered')).toBeVisible();
+  await expect(page.getByText('Test question', { exact: true })).toHaveCount(1);
+  await expect(input).toHaveValue('Draft');
+  expect(questions).toEqual(['Test question', 'Test question']);
+});

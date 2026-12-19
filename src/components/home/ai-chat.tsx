@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useTransition } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowUpRight, BriefcaseBusiness, BookOpen, BrainCircuit, ChartNoAxesCombined, Send, Loader2, Sparkles } from 'lucide-react';
-import { useToast } from '@/hooks/use-toast';
 import { aiWelcomeMessage, aiWelcomeMessageVersion } from '@/lib/ai-welcome-message';
 import { MAX_HISTORY_ANSWER_LENGTH, MAX_HISTORY_TURNS, MAX_QUESTION_LENGTH } from '@/lib/chat';
 import { cn } from '@/lib/utils';
@@ -79,7 +77,13 @@ function loadStoredMessages(): Message[] {
 
     if (stored && !shouldReset) {
       const parsedMessages = JSON.parse(stored);
-      if (Array.isArray(parsedMessages) && parsedMessages.length > 0) {
+      if (Array.isArray(parsedMessages) && parsedMessages[0]?.id === 'initial'
+        && parsedMessages.length % 2 === 1
+        && parsedMessages.every((message, index) =>
+          typeof message?.text === 'string' && typeof message.id === 'string'
+          && message.sender === (index % 2 === 0 ? 'bot' : 'user')
+          && [undefined, 'failed', 'stopped'].includes(message.status)
+        )) {
         return parsedMessages;
       }
     }
@@ -111,137 +115,87 @@ export function AIChat() {
 function AIChatContent() {
   const [messages, setMessages] = useState<Message[]>(loadStoredMessages);
   const [inputValue, setInputValue] = useState('');
-  const [isPending, startTransition] = useTransition();
-  const { toast } = useToast();
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const active = useRef<AbortController | null>(null);
+  const scrollContainer = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const isPending = messages.some(message => message.status === 'pending');
 
-  const scrollToBottom = () => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
-    }
-  };
-  // Save messages to localStorage whenever messages change.
+  useEffect(() => () => active.current?.abort(), []);
+
   useEffect(() => {
+    // A reload should never restore an incomplete reply as history.
+    if (isPending) return;
     try {
       localStorage.setItem(MESSAGES_STORAGE_KEY, JSON.stringify(messages));
       const meta: StoredMetadata = { version: aiWelcomeMessageVersion, updatedAt: Date.now() };
       localStorage.setItem(MESSAGES_META_KEY, JSON.stringify(meta));
-    } catch (error) {
-      console.error('Error saving messages to localStorage:', error);
+    } catch {
+      console.warn('Chat history could not be saved.');
     }
-  }, [messages]);
-  useEffect(() => {
-    scrollToBottom();
+  }, [messages, isPending]);
+
+  useLayoutEffect(() => {
+    const list = scrollContainer.current;
+    if (list && follow.current) list.scrollTop = messages.length === 1 ? 0 : list.scrollHeight;
   }, [messages]);
 
-  // Additional auto-scroll for smooth streaming experience
-  useEffect(() => {
-    if (isPending) {
-      const scrollInterval = setInterval(() => {
-        scrollToBottom();
-      }, 100); // Scroll every 100ms during streaming
+  async function send(question: string, retryIndex?: number) {
+    if (!question || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    inputRef.current?.focus({ preventScroll: true });
 
-      return () => clearInterval(scrollInterval);
+    const retry = retryIndex !== undefined;
+    const history = retry ? messages.slice(0, retryIndex - 1) : messages;
+    const id = crypto.randomUUID();
+    const pending: Message = { id, sender: 'bot', text: '', status: 'pending' };
+    if (retry) {
+      setMessages(messages.map((message, index) => index === retryIndex ? pending : message));
+    } else {
+      setMessages([...messages, { id: crypto.randomUUID(), sender: 'user', text: question }, pending]);
+      if (question === inputValue.trim()) setInputValue('');
     }
-  }, [isPending]);
-  const clearMessages = () => {
-    // The persist effect rewrites both the transcript and its metadata.
-    setMessages(welcomeTranscript());
-    toast({
-      title: 'Chat Cleared',
-      description: 'All messages have been cleared.',
-    });
-  };
 
-  const send = async (currentQuestion: string) => {
-    if (!currentQuestion || isPending) return;
+    function update(text: string, status?: Message['status']) {
+      setMessages(prev => prev.map(message => message.id === id ? { ...message, text, status } : message));
+    }
 
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      sender: 'user',
-      text: currentQuestion,
-    };
-    setMessages((prevMessages) => [...prevMessages, userMessage]);
-    setInputValue('');
-
-    // Add an initial bot message that will be updated with streaming content
-    const botMessageId = (Date.now() + 1).toString();
-    const initialBotMessage: Message = {
-      id: botMessageId,
-      sender: 'bot',
-      text: '',
-      status: 'pending',
-    };
-    setMessages((prevMessages) => [...prevMessages, initialBotMessage]); startTransition(async () => {
-      try {
-        let accumulatedText = '';
-
-        const response = await fetch('/api/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ question: currentQuestion, conversationHistory: recentTurns(messages) }),
-        });
-
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
-
-        if (!response.body) {
-          throw new Error('No response body received');
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-
-        while (true) {
-          const { done, value } = await reader.read();
-
-          if (done) {
-            setMessages(prev => prev.map(msg => msg.id === botMessageId ? { ...msg, status: undefined } : msg));
-            break;
-          }
-
-          const chunk = decoder.decode(value, { stream: true });
-          accumulatedText += chunk;
-
-          // Update the bot message with the accumulated text
-          setMessages((prevMessages) =>
-            prevMessages.map((msg) =>
-              msg.id === botMessageId
-                ? { ...msg, text: accumulatedText }
-                : msg
-            )
-          );
-        }
-      } catch (error) {
-        console.error('AI Chat Error:', error);
-        const errorMessage: Message = {
-          id: (Date.now() + 2).toString(),
-          sender: 'bot',
-          status: 'failed',
-          text: "Sorry, I encountered an error. Please try again.",
-        };
-
-        // Replace the empty bot message with the error message
-        setMessages((prevMessages) =>
-          prevMessages.map((msg) =>
-            msg.id === botMessageId
-              ? errorMessage
-              : msg
-          )
-        );
-
-        toast({
-          title: 'Error',
-          description: 'Failed to get response from AI. Please check the console for details.',
-          variant: 'destructive',
-        });
+    let answer = '';
+    let failure = 'I couldn’t finish this answer. Please try again.';
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, conversationHistory: recentTurns(history) }),
+        signal: controller.signal,
+      });
+      if (response.status === 429) {
+        const minutes = Math.ceil(Number(response.headers.get('retry-after')) / 60);
+        failure = minutes > 0
+          ? `Chat limit reached. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`
+          : 'Chat limit reached. Please try again later.';
       }
-    });
-  };
+      if (!response.ok || !response.body) throw new Error('Chat unavailable');
+
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        controller.signal.throwIfAborted();
+        if (done) break;
+        answer += value;
+        update(answer, 'pending');
+      }
+      if (!answer.trim()) throw new Error('Empty reply');
+      update(answer);
+    } catch {
+      if (controller.signal.aborted) update(answer, 'stopped');
+      else update(failure, 'failed');
+    } finally {
+      active.current = null;
+    }
+  }
+
   return (
     <Card className={cardStyle}>
       <CardHeader className="p-4 sm:p-6">
@@ -253,7 +207,8 @@ function AIChatContent() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={clearMessages}
+            disabled={isPending}
+            onClick={() => setMessages(welcomeTranscript())}
             className="text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors duration-200"
             aria-label="Clear chat"
           >
@@ -262,54 +217,61 @@ function AIChatContent() {
         </div>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6" ref={scrollContainerRef}>
-          <ScrollArea className="py-1">
-            <div className="space-y-4">
-              {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={cn(
-                    'flex items-end space-x-2',
-                    message.sender === 'user' ? 'justify-end' : 'justify-start'
-                  )}
-                >
-                  <div
-                    className={cn(
-                      'max-w-[95%] rounded-xl px-4 py-3 sm:max-w-[80%]',
-                      message.sender === 'user'
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-secondary text-secondary-foreground'
-                    )}
+        <div
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 sm:px-6"
+          ref={scrollContainer}
+          onScroll={({ currentTarget: list }) => {
+            follow.current = list.scrollHeight - list.clientHeight - list.scrollTop < 48;
+          }}
+        >
+          {messages.map((message, index) => (
+            <div
+              key={message.id}
+              className={cn('flex', message.sender === 'user' && 'justify-end')}
+            >
+              <div className={cn(
+                'max-w-[95%] rounded-xl px-4 py-3 text-sm whitespace-pre-wrap break-words sm:max-w-[80%]',
+                message.sender === 'user'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-secondary text-secondary-foreground'
+              )}>
+                {message.sender === 'user' ? message.text : (
+                  <MarkdownRenderer content={message.text} />
+                )}
+                {message.status === 'pending' && !message.text && (
+                  <span className="motion-safe:animate-pulse">Thinking…</span>
+                )}
+                {message.status === 'stopped' && <p>Response stopped.</p>}
+                {message.status === 'failed' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isPending}
+                    className="mt-2"
+                    onClick={() => send(messages[index - 1].text, index)}
                   >
-                    <div className="text-sm whitespace-pre-wrap break-words">
-                      {typeof message.text === 'string' ? (
-                        <MarkdownRenderer content={message.text} />
-                      ) : (
-                        message.text
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-              {messages.length === 1 && (
-                <div className="grid gap-2 py-2 sm:grid-cols-2 sm:gap-3">
-                  {starters.map(({ question, icon: Icon }) => (
-                    <Button
-                      key={question}
-                      variant="outline"
-                      className="group h-auto justify-start gap-2 whitespace-normal border-border bg-card px-3 py-3 text-left hover:border-accent hover:bg-accent/5 hover:text-accent sm:gap-3 sm:p-4"
-                      onClick={() => send(question)}
-                    >
-                      <Icon aria-hidden className="text-accent" />
-                      {question}
-                      <ArrowUpRight aria-hidden className="ml-auto text-muted-foreground group-hover:text-accent" />
-                    </Button>
-                  ))}
-                </div>
-              )}
-              <div ref={messagesEndRef} />
+                    Retry
+                  </Button>
+                )}
+              </div>
             </div>
-          </ScrollArea>
+          ))}
+          {messages.length === 1 && (
+            <div className="grid gap-2 py-2 sm:grid-cols-2 sm:gap-3">
+              {starters.map(({ question, icon: Icon }) => (
+                <Button
+                  key={question}
+                  variant="outline"
+                  className="group h-auto justify-start gap-2 whitespace-normal border-border bg-card px-3 py-3 text-left hover:border-accent hover:bg-accent/5 hover:text-accent sm:gap-3 sm:p-4"
+                  onClick={() => send(question)}
+                >
+                  <Icon aria-hidden className="text-accent" />
+                  {question}
+                  <ArrowUpRight aria-hidden className="ml-auto text-muted-foreground group-hover:text-accent" />
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
         <form
           className="flex items-center gap-2 border-t p-4 sm:p-6"
@@ -319,6 +281,7 @@ function AIChatContent() {
           }}
         >
           <Input
+            ref={inputRef}
             type="text"
             maxLength={MAX_QUESTION_LENGTH}
             value={inputValue}
@@ -326,11 +289,24 @@ function AIChatContent() {
             placeholder="Ask a question about Jesús…"
             className="h-11 min-w-0 flex-1 bg-card"
             aria-label="Chat input"
-            disabled={isPending}
           />
-          <Button type="submit" size="icon" className="size-11 shrink-0" disabled={isPending || !inputValue.trim()} aria-label="Send message">
-            {isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
-          </Button>
+          {isPending ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={() => {
+                active.current?.abort();
+                inputRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              Stop
+            </Button>
+          ) : (
+            <Button type="submit" size="icon" className="size-11 shrink-0" disabled={!inputValue.trim()} aria-label="Send message">
+              <Send aria-hidden />
+            </Button>
+          )}
         </form>
       </CardContent>
     </Card>
