@@ -15,3 +15,11 @@ test('rejects malformed, oversized and client-supplied portfolio data before gen
   const large = await request.post('/api/chat', { data: { question: 'x'.repeat(17000) }, headers });
   expect(large.status()).toBe(413);
 });
+
+test('requires a same-origin browser request', async ({ request }) => {
+  const data = { question: 'Tell me about Meta.' };
+  for (const origin of ['', 'https://example.org']) {
+    const result = await request.post('/api/chat', { data, headers: { origin } });
+    expect(result.status()).toBe(403);
+  }
+});

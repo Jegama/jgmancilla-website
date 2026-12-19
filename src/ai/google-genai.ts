@@ -9,12 +9,15 @@ if (!apiKey) {
 
 const ai = new GoogleGenAI({ apiKey });
 
-export async function* generateGeminiContentStream(systemInstruction: string, question: string) {
+export async function* generateGeminiContentStream(systemInstruction: string, question: string, signal: AbortSignal) {
   const stream = await ai.models.generateContentStream({
     model: 'gemini-3.5-flash-lite',
     contents: question,
     config: {
       systemInstruction,
+      abortSignal: signal,
+      httpOptions: { retryOptions: { attempts: 1 } },
+      maxOutputTokens: 768,
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
     },
   });

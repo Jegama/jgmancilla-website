@@ -1,3 +1,5 @@
+import { checkBotId } from 'botid/server';
+import { chatClient, createChatLimiter } from './rate-limit';
 import {
   AnswerQuestionsAboutMeInputSchema,
   answerQuestionsAboutMeStream,
@@ -16,6 +18,7 @@ const portfolio = {
   researchPapers: getResearchPapersTextForAI(),
 };
 
+const reserveAttempt = createChatLimiter();
 const MAX_BODY_BYTES = 16 * 1024;
 
 async function readBody(request: Request) {
@@ -50,15 +53,53 @@ export async function POST(request: Request) {
   if (type !== 'application/json') {
     return new Response('Expected JSON', { status: 415 });
   }
+  const onVercel = process.env.VERCEL === '1';
+  const protocol = onVercel ? 'https:' : new URL(request.url).protocol;
+  const origin = request.headers.get('origin');
+  const site = request.headers.get('sec-fetch-site');
+  if (origin !== `${protocol}//${request.headers.get('host')}` || (site && site !== 'same-origin')) {
+    return new Response('Forbidden', { status: 403 });
+  }
+  if (process.env.CHAT_DISABLED === '1') {
+    return new Response('Chat unavailable', { status: 503 });
+  }
+
   const body = await readBody(request);
   if (body instanceof Response) return body;
   const input = AnswerQuestionsAboutMeInputSchema.safeParse(body);
   if (!input.success) return new Response('Invalid chat request', { status: 400 });
 
+  if (onVercel) {
+    try {
+      const verdict = await checkBotId({ advancedOptions: { checkLevel: 'basic' } });
+      if (verdict.isBot !== false || verdict.isVerifiedBot || verdict.bypassed) {
+        return new Response('Forbidden', { status: 403 });
+      }
+    } catch {
+      return new Response('Verification unavailable', { status: 503 });
+    }
+  }
+
+  // Reserve before contacting Gemini. Stopped or failed requests can still cost money.
+  const retryAfter = reserveAttempt(chatClient(request.headers, onVercel));
+  if (retryAfter) {
+    return new Response('Chat limit reached', {
+      status: 429,
+      headers: { 'Retry-After': String(retryAfter) },
+    });
+  }
+
+  const cancellation = new AbortController();
+  const signal = AbortSignal.any([request.signal, cancellation.signal, AbortSignal.timeout(30_000)]);
   const stream = new ReadableStream<string>({
+    cancel() {
+      cancellation.abort();
+    },
     async start(controller) {
       try {
-        for await (const chunk of answerQuestionsAboutMeStream(input.data, portfolio)) {
+        signal.throwIfAborted();
+        for await (const chunk of answerQuestionsAboutMeStream(input.data, portfolio, signal)) {
+          signal.throwIfAborted();
           controller.enqueue(chunk);
         }
         controller.close();

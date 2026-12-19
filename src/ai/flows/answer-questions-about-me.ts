@@ -18,6 +18,7 @@ type Portfolio = {
 export async function* answerQuestionsAboutMeStream(
   input: z.infer<typeof AnswerQuestionsAboutMeInputSchema>,
   portfolio: Portfolio,
+  signal: AbortSignal,
 ) {
   const instructions = `You represent Jesús Mancilla to recruiters and potential employers.
 Answer only questions about his work, skills, experience, research and publications.
@@ -36,5 +37,5 @@ ${portfolio.researchPortfolio}
 Research Papers [4](/research-papers)
 ${portfolio.researchPapers}`;
 
-  yield* generateGeminiContentStream(instructions, input.question);
+  yield* generateGeminiContentStream(instructions, input.question, signal);
 }
