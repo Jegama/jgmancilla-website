@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Send, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { aiWelcomeMessage, aiWelcomeMessageVersion } from '@/lib/ai-welcome-message';
-import { MAX_QUESTION_LENGTH } from '@/lib/chat';
+import { MAX_HISTORY_ANSWER_LENGTH, MAX_HISTORY_TURNS, MAX_QUESTION_LENGTH } from '@/lib/chat';
 import { cn } from '@/lib/utils';
 import { MarkdownRenderer } from '@/components/ui/markdown-renderer';
 import { useIsHydrated } from '@/hooks/use-is-hydrated';
@@ -25,8 +25,19 @@ type StoredMetadata = {
 type Message = {
   id: string;
   sender: 'user' | 'bot';
-  text: string | React.ReactNode;
+  text: string;
+  status?: 'pending' | 'failed' | 'stopped';
 };
+
+function recentTurns(messages: Message[]) {
+  return messages.flatMap((message, index) => {
+    const previous = messages[index - 1];
+    if (message.sender !== 'bot' || message.status || !message.text.trim() || previous?.sender !== 'user') {
+      return [];
+    }
+    return [{ question: previous.text, answer: message.text.trim().slice(0, MAX_HISTORY_ANSWER_LENGTH) }];
+  }).slice(-MAX_HISTORY_TURNS);
+}
 
 const welcomeTranscript = (): Message[] => [{ id: 'initial', sender: 'bot', text: aiWelcomeMessage }];
 
@@ -153,6 +164,7 @@ function AIChatContent() {
       id: botMessageId,
       sender: 'bot',
       text: '',
+      status: 'pending',
     };
     setMessages((prevMessages) => [...prevMessages, initialBotMessage]); startTransition(async () => {
       try {
@@ -163,7 +175,7 @@ function AIChatContent() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ question: currentQuestion }),
+          body: JSON.stringify({ question: currentQuestion, conversationHistory: recentTurns(messages) }),
         });
 
         if (!response.ok) {
@@ -180,7 +192,10 @@ function AIChatContent() {
         while (true) {
           const { done, value } = await reader.read();
 
-          if (done) break;
+          if (done) {
+            setMessages(prev => prev.map(msg => msg.id === botMessageId ? { ...msg, status: undefined } : msg));
+            break;
+          }
 
           const chunk = decoder.decode(value, { stream: true });
           accumulatedText += chunk;
@@ -199,6 +214,7 @@ function AIChatContent() {
         const errorMessage: Message = {
           id: (Date.now() + 2).toString(),
           sender: 'bot',
+          status: 'failed',
           text: "Sorry, I encountered an error. Please try again.",
         };
 

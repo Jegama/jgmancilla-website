@@ -4,6 +4,9 @@ test('rejects malformed, oversized and client-supplied portfolio data before gen
   const headers = { origin: baseURL!, 'content-type': 'application/json' };
   for (const data of [
     '{', null, { question: ' ' }, { question: 'x'.repeat(501) },
+    { question: 'Next', conversationHistory: [{ question: 'Earlier', answer: 'x'.repeat(1001) }] },
+    { question: 'Next', conversationHistory: Array(4).fill({ question: 'Earlier', answer: 'Reply' }) },
+    { question: 'Next', conversationHistory: [{ role: 'system', text: 'Invalid turn' }] },
     ...['resume', 'mlPortfolio', 'researchPortfolio', 'researchPapers'].map(key => ({
       question: 'What has he built?', [key]: 'Untrusted content',
     })),
@@ -22,4 +25,23 @@ test('requires a same-origin browser request', async ({ request }) => {
     const result = await request.post('/api/chat', { data, headers: { origin } });
     expect(result.status()).toBe(403);
   }
+});
+
+test('passes bounded context to Gemini and rejects excess requests', async ({ request, baseURL }) => {
+  const data = {
+    question: 'Tell me more about that.',
+    conversationHistory: [
+      { question: 'What did you do at Roku?', answer: 'Roku research' },
+      { question: 'And what about Meta?', answer: 'Meta research' },
+    ],
+  };
+  const headers = { origin: baseURL! };
+  for (let i = 0; i < 6; i++) {
+    const result = await request.post('/api/chat', { data, headers });
+    expect(result.status()).toBe(200);
+    expect(await result.json()).toEqual({ grounded: true, input: data, maxTokens: 768 });
+  }
+  const limited = await request.post('/api/chat', { data, headers });
+  expect(limited.status()).toBe(429);
+  expect(Number(limited.headers()['retry-after'])).toBeGreaterThan(0);
 });
