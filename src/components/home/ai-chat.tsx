@@ -7,14 +7,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Send, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import {
-  aiWelcomeMessage,
-  aiWelcomeMessageVersion,
-  getResumeTextForAI,
-  getMlPortfolioTextForAI,
-  getResearchPortfolioTextForAI,
-  getResearchPapersTextForAI
-} from '@/lib/content-data';
+import { aiWelcomeMessage, aiWelcomeMessageVersion } from '@/lib/ai-welcome-message';
+import { MAX_QUESTION_LENGTH } from '@/lib/chat';
 import { cn } from '@/lib/utils';
 import { MarkdownRenderer } from '@/components/ui/markdown-renderer';
 import { useIsHydrated } from '@/hooks/use-is-hydrated';
@@ -102,10 +96,6 @@ function AIChatContent() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const resumeData = getResumeTextForAI();
-  const mlPortfolioData = getMlPortfolioTextForAI();
-  const researchPortfolioData = getResearchPortfolioTextForAI();
-  const researchPapersData = getResearchPapersTextForAI();
   const scrollToBottom = () => {
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
@@ -173,13 +163,7 @@ function AIChatContent() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            question: currentQuestion,
-            resume: resumeData,
-            mlPortfolio: mlPortfolioData,
-            researchPortfolio: researchPortfolioData,
-            researchPapers: researchPapersData,
-          }),
+          body: JSON.stringify({ question: currentQuestion }),
         });
 
         if (!response.ok) {
@@ -291,6 +275,7 @@ function AIChatContent() {
         <form onSubmit={handleSubmit} className="flex items-center space-x-2 border-t p-4">
           <Input
             type="text"
+            maxLength={MAX_QUESTION_LENGTH}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             placeholder="Type your question..."
