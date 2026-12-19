@@ -1,6 +1,10 @@
 'use client';
 
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -116,6 +120,7 @@ function AIChatContent() {
   const [messages, setMessages] = useState<Message[]>(loadStoredMessages);
   const [inputValue, setInputValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
   const active = useRef<AbortController | null>(null);
   const scrollContainer = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -197,28 +202,57 @@ function AIChatContent() {
   }
 
   return (
-    <Card className={cardStyle}>
+    <Card className={cardStyle} role="region" aria-labelledby="chat-title">
       <CardHeader className="p-4 sm:p-6">
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-lg text-primary sm:text-2xl">
             <Sparkles className="size-5 text-accent" aria-hidden />
-            <h1>AI Representative</h1>
+            <h1 id="chat-title">AI Representative</h1>
           </CardTitle>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={isPending}
-            onClick={() => setMessages(welcomeTranscript())}
-            className="text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors duration-200"
-            aria-label="Clear chat"
-          >
-            Clear chat
-          </Button>
+          {messages.length > 1 && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button ref={clearButton} variant="secondary" size="sm" disabled={isPending}>Clear chat</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent
+                onCloseAutoFocus={event => {
+                  // Confirm removes the trigger that Radix normally refocuses.
+                  if (!clearButton.current) {
+                    event.preventDefault();
+                    inputRef.current?.focus({ preventScroll: true });
+                  }
+                }}
+              >
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Clear this chat?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This removes all messages from this browser. You can’t undo this.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={() => {
+                      follow.current = true;
+                      setMessages(welcomeTranscript());
+                    }}
+                  >
+                    Clear chat
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
         </div>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
         <div
           className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 sm:px-6"
+          role="log"
+          aria-label="Conversation"
+          aria-live="polite"
+          aria-relevant="additions"
+          tabIndex={0}
           ref={scrollContainer}
           onScroll={({ currentTarget: list }) => {
             follow.current = list.scrollHeight - list.clientHeight - list.scrollTop < 48;
@@ -226,7 +260,8 @@ function AIChatContent() {
         >
           {messages.map((message, index) => (
             <div
-              key={message.id}
+              // Add the full attributed answer to the log once, after streaming.
+              key={message.id + (message.status ?? 'complete')}
               className={cn('flex', message.sender === 'user' && 'justify-end')}
             >
               <div className={cn(
@@ -235,11 +270,16 @@ function AIChatContent() {
                   ? 'bg-primary text-primary-foreground'
                   : 'bg-secondary text-secondary-foreground'
               )}>
-                {message.sender === 'user' ? message.text : (
-                  <MarkdownRenderer content={message.text} />
-                )}
-                {message.status === 'pending' && !message.text && (
-                  <span className="motion-safe:animate-pulse">Thinking…</span>
+                <span className="sr-only">{message.sender === 'user' ? 'You said' : 'AI said'} </span>
+                {message.sender === 'user' ? (
+                  <span>{message.text}</span>
+                ) : message.status === 'pending' ? (
+                  <>
+                    <span className={message.text ? 'sr-only' : 'motion-safe:animate-pulse'}>Thinking…</span>
+                    <div aria-hidden inert><MarkdownRenderer content={message.text} chat /></div>
+                  </>
+                ) : (
+                  <MarkdownRenderer content={message.text} chat />
                 )}
                 {message.status === 'stopped' && <p>Response stopped.</p>}
                 {message.status === 'failed' && (
@@ -292,10 +332,12 @@ function AIChatContent() {
           />
           {isPending ? (
             <Button
+              key="stop"
               type="button"
               variant="outline"
               className="h-11"
-              onClick={() => {
+              onClick={event => {
+                event.preventDefault();
                 active.current?.abort();
                 inputRef.current?.focus({ preventScroll: true });
               }}
@@ -303,7 +345,7 @@ function AIChatContent() {
               Stop
             </Button>
           ) : (
-            <Button type="submit" size="icon" className="size-11 shrink-0" disabled={!inputValue.trim()} aria-label="Send message">
+            <Button key="send" type="submit" size="icon" className="size-11 shrink-0" disabled={!inputValue.trim()} aria-label="Send message">
               <Send aria-hidden />
             </Button>
           )}

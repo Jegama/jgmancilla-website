@@ -1,4 +1,9 @@
+import axe from 'axe-core';
 import { expect, test } from '@playwright/test';
+
+declare global {
+  interface Window { axe: typeof axe }
+}
 
 test.beforeEach(async ({ page, baseURL }) => {
   await page.route('**/*', route => {
@@ -32,7 +37,18 @@ test('show a simulated reply, reload history, and clear the chat', async ({ page
   await expect(page.getByText(reply)).toBeVisible();
   await page.reload();
   await expect(page.getByText(reply)).toBeVisible();
-  await page.getByRole('button', { name: 'Clear chat' }).click();
+  const clear = page.getByRole('button', { name: 'Clear chat' });
+  await clear.click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText(reply)).toBeVisible();
+  await clear.click();
+  await dialog.getByRole('button', { name: 'Clear chat' }).click();
+  await expect(page.getByText(reply)).toHaveCount(0);
+  await expect(clear).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Chat input' })).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Chat input' })).toBeVisible();
   await expect(page.getByText(reply)).toHaveCount(0);
 });
 
@@ -83,6 +99,8 @@ test('keeps focus, stops an in-flight reply and preserves the next draft', async
   await page.getByRole('button', { name: 'Stop' }).click();
   release();
   await expect(page.getByText('Response stopped.')).toBeVisible();
+  await expect(input).toHaveValue('Next question');
+  expect(requests).toHaveLength(1);
   await expect(input).toBeFocused();
   await input.press('Enter');
   await expect(page.getByText('Next response')).toBeVisible();
@@ -112,4 +130,77 @@ test('retries a failed answer in place without losing the draft', async ({ page 
   await expect(page.getByText('Test question', { exact: true })).toHaveCount(1);
   await expect(input).toHaveValue('Draft');
   expect(questions).toEqual(['Test question', 'Test question']);
+});
+
+test('attributes messages, labels sources and passes axe on the chat', async ({ page }) => {
+  const reply = 'See [1](/resume) and [ML Portfolio](/ml-portfolio). [Other](https://example.org) ![photo](https://example.org/p.png)';
+  await page.route('**/api/chat', route => route.fulfill({ body: reply }));
+  await page.goto('/');
+  const chat = page.getByRole('region', { name: 'AI Representative' });
+  const log = chat.getByRole('log');
+  await expect(log).toHaveAttribute('aria-live', 'polite');
+  await expect(chat.getByRole('button', { name: 'Clear chat' })).toBeHidden();
+  await page.addScriptTag({ content: axe.source });
+  const violations = () => chat.evaluate(async element => {
+    const result = await window.axe.run(element);
+    return result.violations.map(v => [v.id, v.nodes.map(n => n.html)]);
+  });
+  expect(await violations()).toEqual([]);
+  await chat.getByRole('button', { name: /at Meta/ }).click();
+  await expect(log.getByRole('link', { name: 'ML Portfolio' })).toHaveAttribute('href', '/ml-portfolio');
+  await expect(log.getByRole('link', { name: 'Résumé' })).toHaveCount(2);
+  await expect(log.getByRole('link', { name: 'Other' })).toHaveCount(0);
+  await expect(log.locator('img')).toHaveCount(0);
+  await expect(log).toContainText('You said What did Jesús work on at Meta?');
+  await expect(log).toContainText('AI said See Résumé');
+  expect(await violations()).toEqual([]);
+});
+
+test('uses only the last three completed turns for follow-ups', async ({ page }) => {
+  const questions = ['Roku?', 'And at Meta?', 'Tell me more about that.', 'Projects?', 'Papers?'];
+  const turns: { question: string; answer: string }[] = [];
+  await page.route('**/api/chat', route => route.fulfill({ body: 'Reply ' + turns.length }));
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Chat input' });
+  for (const question of questions) {
+    const sent = page.waitForRequest('**/api/chat');
+    await input.fill(question);
+    await input.press('Enter');
+    expect((await sent).postDataJSON()).toEqual({ question, conversationHistory: turns.slice(-3) });
+    const answer = 'Reply ' + turns.length;
+    await expect(page.getByText(answer, { exact: true })).toBeVisible();
+    turns.push({ question, answer });
+  }
+});
+
+test('does not pull a reader back down during streaming', async ({ page }) => {
+  // Playwright route.fulfill buffers the whole body. Control the two chunks separately.
+  await page.addInitScript(() => {
+    const fetch = window.fetch;
+    window.fetch = async (url, init) => {
+      if (url !== '/api/chat') return fetch(url, init);
+      return new Response(new ReadableStream({
+        start(controller) {
+          const encoder = new TextEncoder();
+          controller.enqueue(encoder.encode('First paragraph.\n\n'.repeat(60)));
+          window.addEventListener('finish-reply', () => {
+            controller.enqueue(encoder.encode('Final paragraph.'));
+            controller.close();
+          }, { once: true });
+        },
+      }));
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /at Meta/ }).click();
+  const log = page.getByRole('log');
+  await expect.poll(() => log.evaluate(list => list.scrollTop)).toBeGreaterThan(100);
+  await log.evaluate(list => new Promise<void>(resolve => {
+    list.addEventListener('scroll', () => resolve(), { once: true });
+    list.scrollTop = 0;
+  }));
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-reply')));
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden();
+  await expect(log).toContainText('Final paragraph.');
+  expect(await log.evaluate(list => list.scrollTop)).toBe(0);
 });
