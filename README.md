@@ -1,6 +1,6 @@
 # Jesús Mancilla – Personal CV & AI Portfolio
 
-This website is the personal CV and interactive AI portfolio of **Jesús Mancilla** – Research Scientist and AI Solutions Architect. It is a site designed to showcase my professional experience, machine learning projects, research, and publications. The site features an AI-powered chat assistant trained exclusively on my work and is intended solely as a digital portfolio and résumé.
+This website is the personal CV and interactive AI portfolio of **Jesús Mancilla** – Research Scientist and AI Solutions Architect. It showcases my professional experience, machine learning projects, research, and publications. The chat assistant uses these materials to answer questions about my work.
 
 Live site: https://www.jgmancilla.com/
 
@@ -8,7 +8,7 @@ This repository also hosts my [personal workflow skills and pinned Codex Cloud s
 
 ## 🚀 Features
 
-- **AI Chat Assistant**: Ask questions about my experience, skills, research, and publications. The AI is trained on curated content from my career.
+- **AI Chat Assistant** lets visitors choose a starter question or ask their own, follow up, and open the cited portfolio sections. They can stop a reply, retry a failed question, or clear the conversation after confirmation.
 - **Resume**: Detailed work history, technical skills, and education.
 - **ML Portfolio**: In-depth descriptions of machine learning and AI projects, with modal dialogs for project details.
 - **Research Portfolio**: Summaries of research projects, methodologies, and outcomes.
@@ -40,7 +40,7 @@ Structured content is defined in TypeScript and drives both the UI and the AI as
 - `src/lib/research-papers-content.ts`: Publications list
 - `src/lib/about-me-content.ts`: About section copy
 
-The AI chat serializes these sources when building a single composite prompt (no RAG at runtime).
+The server loads the résumé, ML portfolio, research portfolio and papers through `src/lib/content-data.ts`. Every Gemini request includes all four sources in the system instruction. The About Me copy appears on the home page.
 
 ## Local development
 
@@ -48,7 +48,7 @@ Use Node.js 26 LTS and npm 11. The exact Node version is in `.nvmrc`. Fonts ship
 
 Run `npm run typecheck` to check the project with TypeScript 7. The script calls the `typescript7` alias directly because both compiler versions provide a `tsc` binary. Keep `typescript` on 6 for the compiler API required by `typescript-eslint`. Next.js also uses that package for its build-time check.
 
-For local checks, set `export GEMINI_API_KEY=local-smoke-only` before building or starting the site. The chat module checks for a key at import time. The browser tests intercept chat requests and simulate a response. For live chat, use a real key in your local environment and expect billable requests. Never commit credentials.
+For local checks, set `export GEMINI_API_KEY=local-smoke-only` before building or starting the site. The chat module checks for a key at import time. Playwright simulates browser replies and loads `tests/mock-gemini.cjs` in its test server to exercise the real API route without calling Gemini. Live chat requires a real server-side key and can incur charges. Never commit credentials.
 
 ```sh
 nvm use
@@ -77,16 +77,17 @@ Playwright starts the local production build on port 9302 and tests desktop and 
 - [Tailwind CSS](https://tailwindcss.com/)
 - [Google Gemini](https://ai.google.dev/)
 
-## 🤖 AI chat architecture (high level)
+## 🤖 Chat requests and cost controls
 
-- Prompt assembly: `src/ai/flows/answer-questions-about-me.ts` (async generator, single-pass)
-- Model client: `src/ai/google-genai.ts` (Gemini streaming)
-- API route: `src/app/api/chat/route.ts` (streams `ReadableStream` to the client)
-- Client UI: `src/components/home/ai-chat.tsx` (optimistic user message + incremental bot chunks)
+`src/components/home/ai-chat.tsx` sends same-origin JSON to `POST /api/chat`. The request contains a `question` and optionally `conversationHistory` with up to three completed `{ question, answer }` pairs, oldest first. Each question is limited to 500 characters and each previous answer to 1,000. `src/app/api/chat/route.ts` rejects extra fields, including portfolio data, and bodies over 16 KiB.
 
-Design choices:
-- Single composite prompt per question (no retrieval layer yet). If content grows, add chunking/embeddings.
-- Citations enforced in the prompt (deterministic per content area).
+`src/ai/flows/answer-questions-about-me.ts` instructs Gemini to use history only to interpret follow-ups and cite the portfolio for facts. `src/ai/google-genai.ts` streams the answer with one SDK attempt and a 768-token output limit. The server signals cancellation after 30 seconds or on disconnect. Stopped and failed requests can still incur charges. Retry starts another request.
+
+### Deployment
+
+- Keep `GEMINI_API_KEY` server-side. Use a dedicated project with an enforced provider quota to bound usage across deployments. To pause new chat calls, set `CHAT_DISABLED=1` and redeploy.
+- On Vercel, enable system environment variables (`VERCEL` on the server and `NEXT_PUBLIC_VERCEL_ENV` at build time) and OIDC for BotID Basic. The route rejects bots and fails closed if verification fails. Elsewhere, BotID is skipped. Origin checks alone cannot authenticate a visitor.
+- `src/app/api/chat/rate-limit.ts` allows 6 attempts per minute and 20 per hour per Vercel IP. Without a trusted Vercel IP, visitors share one limit. Each server process allows at most 100 attempts per rolling 24 hours. Excess requests return HTTP 429 with `Retry-After`. Counters reset on restart and are independent across instances, so they cannot guarantee a spending cap.
 
 ## 📄 Resume
 
