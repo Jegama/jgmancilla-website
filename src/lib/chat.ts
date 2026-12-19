@@ -1,0 +1,3 @@
+export const MAX_QUESTION_LENGTH = 500;
+export const MAX_HISTORY_TURNS = 3;
+export const MAX_HISTORY_ANSWER_LENGTH = 1000;

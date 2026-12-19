@@ -1,30 +1,27 @@
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import 'server-only';
 
-const API_KEY = process.env.GEMINI_API_KEY;
-if (!API_KEY) {
-  throw new Error("GEMINI_API_KEY is not set in environment variables");
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+
+const apiKey = process.env.GEMINI_API_KEY;
+if (!apiKey) {
+  throw new Error('GEMINI_API_KEY is not set in environment variables');
 }
 
-const ai = new GoogleGenAI({ apiKey: API_KEY });
+const ai = new GoogleGenAI({ apiKey });
 
-/**
- * Streams content from Gemini using the generateContentStream API.
- * Returns an async generator yielding text chunks as they are produced.
- */
-export async function* generateGeminiContentStream(prompt: string): AsyncGenerator<string, void, unknown> {
+export async function* generateGeminiContentStream(systemInstruction: string, question: string, signal: AbortSignal) {
   const stream = await ai.models.generateContentStream({
-    model: "gemini-3.5-flash-lite",
-    contents: prompt,
+    model: 'gemini-3.5-flash-lite',
+    contents: question,
     config: {
-      thinkingConfig: {
-        thinkingLevel: ThinkingLevel.LOW,
-      }
+      systemInstruction,
+      abortSignal: signal,
+      httpOptions: { retryOptions: { attempts: 1 } },
+      maxOutputTokens: 768,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
     },
-
   });
   for await (const chunk of stream) {
-    if (chunk.text) {
-      yield chunk.text;
-    }
+    if (chunk.text) yield chunk.text;
   }
 }
