@@ -5,13 +5,22 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Send, Loader2 } from 'lucide-react';
+import { ArrowUpRight, BriefcaseBusiness, BookOpen, BrainCircuit, ChartNoAxesCombined, Send, Loader2, Sparkles } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { aiWelcomeMessage, aiWelcomeMessageVersion } from '@/lib/ai-welcome-message';
 import { MAX_HISTORY_ANSWER_LENGTH, MAX_HISTORY_TURNS, MAX_QUESTION_LENGTH } from '@/lib/chat';
 import { cn } from '@/lib/utils';
 import { MarkdownRenderer } from '@/components/ui/markdown-renderer';
 import { useIsHydrated } from '@/hooks/use-is-hydrated';
+
+const starters = [
+  { icon: BriefcaseBusiness, question: 'What did Jesús work on at Meta?' },
+  { icon: BrainCircuit, question: 'How has he used RAG?' },
+  { icon: ChartNoAxesCombined, question: 'What did he research at Roku?' },
+  { icon: BookOpen, question: 'What has he published?' },
+];
+
+const cardStyle = 'flex min-h-80 h-[min(35rem,calc(100dvh-7rem))] flex-col rounded-xl shadow-lg sm:h-[min(30rem,calc(100dvh-9rem))]';
 
 const MESSAGES_STORAGE_KEY = 'ai-chat-messages';
 const MESSAGES_META_KEY = 'ai-chat-messages-meta';
@@ -88,7 +97,7 @@ export function AIChat() {
 
   if (!isHydrated) {
     return (
-      <Card className="shadow-lg hover:shadow-xl transition-shadow duration-300 flex flex-col h-full rounded-xl">
+      <Card className={cardStyle}>
         <CardContent className="flex items-center justify-center h-64">
           <Loader2 className="h-8 w-8 animate-spin" />
         </CardContent>
@@ -145,17 +154,15 @@ function AIChatContent() {
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputValue.trim() || isPending) return;
+  const send = async (currentQuestion: string) => {
+    if (!currentQuestion || isPending) return;
 
     const userMessage: Message = {
       id: Date.now().toString(),
       sender: 'user',
-      text: inputValue,
+      text: currentQuestion,
     };
     setMessages((prevMessages) => [...prevMessages, userMessage]);
-    const currentQuestion = inputValue;
     setInputValue('');
 
     // Add an initial bot message that will be updated with streaming content
@@ -236,13 +243,13 @@ function AIChatContent() {
     });
   };
   return (
-    <Card className="shadow-lg hover:shadow-xl transition-shadow duration-300 flex flex-col h-full rounded-xl">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="text-2xl font-headline text-primary">AI Representative</CardTitle>
-            <p className="text-sm text-muted-foreground">Ask a question about my work</p>
-          </div>
+    <Card className={cardStyle}>
+      <CardHeader className="p-4 sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2 text-lg text-primary sm:text-2xl">
+            <Sparkles className="size-5 text-accent" aria-hidden />
+            <h1>AI Representative</h1>
+          </CardTitle>
           <Button
             variant="secondary"
             size="sm"
@@ -254,9 +261,9 @@ function AIChatContent() {
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="flex-grow flex flex-col overflow-hidden p-0.1">
-        <div className="mb-4 max-h-[600px] overflow-y-auto rounded-md" ref={scrollContainerRef}>
-          <ScrollArea className="h-full px-4 py-2">
+      <CardContent className="flex min-h-0 flex-1 flex-col p-0">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6" ref={scrollContainerRef}>
+          <ScrollArea className="py-1">
             <div className="space-y-4">
               {messages.map((message) => (
                 <div
@@ -268,7 +275,7 @@ function AIChatContent() {
                 >
                   <div
                     className={cn(
-                      'max-w-[75%] rounded-lg px-4 py-2 shadow',
+                      'max-w-[95%] rounded-xl px-4 py-3 sm:max-w-[80%]',
                       message.sender === 'user'
                         ? 'bg-primary text-primary-foreground'
                         : 'bg-secondary text-secondary-foreground'
@@ -284,22 +291,44 @@ function AIChatContent() {
                   </div>
                 </div>
               ))}
+              {messages.length === 1 && (
+                <div className="grid gap-2 py-2 sm:grid-cols-2 sm:gap-3">
+                  {starters.map(({ question, icon: Icon }) => (
+                    <Button
+                      key={question}
+                      variant="outline"
+                      className="group h-auto justify-start gap-2 whitespace-normal border-border bg-card px-3 py-3 text-left hover:border-accent hover:bg-accent/5 hover:text-accent sm:gap-3 sm:p-4"
+                      onClick={() => send(question)}
+                    >
+                      <Icon aria-hidden className="text-accent" />
+                      {question}
+                      <ArrowUpRight aria-hidden className="ml-auto text-muted-foreground group-hover:text-accent" />
+                    </Button>
+                  ))}
+                </div>
+              )}
               <div ref={messagesEndRef} />
             </div>
           </ScrollArea>
         </div>
-        <form onSubmit={handleSubmit} className="flex items-center space-x-2 border-t p-4">
+        <form
+          className="flex items-center gap-2 border-t p-4 sm:p-6"
+          onSubmit={event => {
+            event.preventDefault();
+            send(inputValue.trim());
+          }}
+        >
           <Input
             type="text"
             maxLength={MAX_QUESTION_LENGTH}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder="Type your question..."
-            className="flex-grow"
+            placeholder="Ask a question about Jesús…"
+            className="h-11 min-w-0 flex-1 bg-card"
             aria-label="Chat input"
             disabled={isPending}
           />
-          <Button type="submit" size="icon" disabled={isPending || !inputValue.trim()} aria-label="Send message">
+          <Button type="submit" size="icon" className="size-11 shrink-0" disabled={isPending || !inputValue.trim()} aria-label="Send message">
             {isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
           </Button>
         </form>

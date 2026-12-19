@@ -45,3 +45,20 @@ test('expand and collapse resume responsibilities', async ({ page }) => {
   await collapse.click();
   await expect(expand).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('shows the composer and sends a short starter question without scrolling', async ({ page }) => {
+  await page.route('**/api/chat', route => route.fulfill({ contentType: 'text/plain', body: 'Meta reply' }));
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Chat input' });
+  const starter = page.getByRole('button', { name: /at Meta/ });
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(starter).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const submitted = page.waitForRequest('**/api/chat');
+  await starter.click();
+  const request = await submitted;
+  expect(request.postDataJSON()).toEqual({ question: 'What did Jesús work on at Meta?', conversationHistory: [] });
+  expect(request.postDataBuffer()!.length).toBeLessThan(200);
+  await expect(page.getByText('Meta reply')).toBeVisible();
+  await expect(starter).toBeHidden();
+});
